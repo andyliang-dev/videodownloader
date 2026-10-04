@@ -1,0 +1,4 @@
+# PyInstaller junk
+build/
+dist/
+*.spec
