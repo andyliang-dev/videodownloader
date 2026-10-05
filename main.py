@@ -3,6 +3,7 @@ import sys
 from ui.config import VIRTUAL_WIDTH, VIRTUAL_HEIGHT
 from ui.views import DownloadUI
 from logic.worker import DownloadWorker
+import folder_memory
 
 pygame.init()
 pygame.key.set_repeat(400, 50)
@@ -17,18 +18,24 @@ clock = pygame.time.Clock()
 ui = DownloadUI()
 worker = DownloadWorker()
 
+# Load the saved preference on startup
+initial_folder = folder_memory.load_saved_folder()
+initial_lang = folder_memory.load_saved_language()
+
 app_state = {
     "url_text": "",
-    "selected_folder": "C:/Downloads",
-    "download_path": "C:/Downloads",
+    "language": initial_lang,  # <--- Default language state
+    "selected_folder": initial_folder,
+    "download_path": initial_folder,
     "current_tab": "Video",
     "selected_quality": "1080p",
     "selected_container": "mp4",
     "selected_fps": "30fps",
-    "selected_thumb_res": "1280x720 (Max Source)",
+    "selected_thumb_res": "Source",
     "selected_thumb_fmt": "jpg",
     "selected_option": "",
     "visual_progress": 0.0,
+    "download_speed": 0.0,  # <--- 1. Added download speed to app_state
     "is_fetching": False,
     "is_downloading": False,
     "status_message": "Ready for deployment.",
@@ -93,6 +100,14 @@ while running:
                         app_state["url_text"] = app_state["url_text"][:pos] + clip + app_state["url_text"][pos:]
                         app_state["cursor_pos"] += len(clip)
                         app_state["selection_range"] = (app_state["cursor_pos"], app_state["cursor_pos"])
+
+
+                # Check language button
+                elif ui.lang_btn_rect.collidepoint(v_mouse):
+                    app_state["language"] = "zh" if app_state["language"] == "en" else "en"
+                    folder_memory.save_language_preference(app_state["language"]) # <--- Save preference immediately
+
+                    
                 # Check Start Button
                 elif ui.start_btn_rect.collidepoint(v_mouse) and not worker.get_state()["is_running"]:
                     app_state["is_input_focused"] = False
@@ -118,8 +133,8 @@ while running:
                                         opts = app_state["metadata"].get("audio_formats", ["mp3", "m4a", "flac", "wav", "opus"])
                                         app_state["selected_option"] = opts[0] if opts else "mp3"
                                     elif tab_name == "Thumbnail":
-                                        opts = app_state["metadata"].get("thumbnail_qualities", ["1280x720 (Max Source)"])
-                                        app_state["selected_thumb_res"] = opts[0] if opts else "1280x720 (Max Source)"
+                                        opts = app_state["metadata"].get("thumbnail_qualities", ["Source"])
+                                        app_state["selected_thumb_res"] = opts[0] if opts else "Source"
                                         app_state["selected_thumb_fmt"] = "jpg"
                                     else:
                                         opts = app_state["metadata"].get("subtitles", ["English"])
@@ -141,13 +156,16 @@ while running:
                                     }
                                 elif app_state["current_tab"] == "Thumbnail":
                                     download_payload = {
-                                        "resolution": app_state.get("selected_thumb_res", "1280x720 (Max Source)"),
+                                        "resolution": app_state.get("selected_thumb_res", "Source"),
                                         "format": app_state.get("selected_thumb_fmt", "jpg")
                                     }
                                 else:
                                     download_payload = app_state["selected_option"]
 
                                 target_folder = app_state.get("download_path", app_state.get("selected_folder", "C:/Downloads"))
+
+                                # SAVE TO MEMORY RIGHT HERE:
+                                folder_memory.save_folder_preference(target_folder)
 
                                 worker.start_download(
                                     app_state["url_text"], 
@@ -201,6 +219,7 @@ while running:
     worker_state = worker.get_state()
     app_state["is_running"] = worker_state["is_running"]
     app_state["status_message"] = worker_state["status_message"]
+    app_state["download_speed"] = worker_state.get("download_speed", 0.0)  # <--- 2. Pull speed from worker state
     
     if worker_state["metadata"]:
         app_state["metadata"] = worker_state["metadata"]
@@ -216,8 +235,8 @@ while running:
             app_state["selected_container"] = c_opts[0] if c_opts else "mp4"
             app_state["selected_fps"] = "60fps" if src_fps >= 60 else "30fps"
             
-            t_opts = app_state["metadata"].get("thumbnail_qualities", ["1280x720 (Max Source)"])
-            app_state["selected_thumb_res"] = t_opts[0] if t_opts else "1280x720 (Max Source)"
+            t_opts = app_state["metadata"].get("thumbnail_qualities", ["Source"])
+            app_state["selected_thumb_res"] = t_opts[0] if t_opts else "Source"
             app_state["selected_thumb_fmt"] = "jpg"
 
     app_state["visual_progress"] += (worker_state["progress"] - app_state["visual_progress"]) * (dt * 10)

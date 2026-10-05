@@ -22,7 +22,16 @@ SUCCESS_COLOR = (46, 160, 67)
 
 # --- Scaled-Up Typography (Bigger & Clearer) ---
 def get_best_font(size, bold=False):
-    font_priorities = ["Segoe UI", "Inter", "Arial", "Helvetica"]
+    # Added Chinese-compatible system fonts to the very front of the priority list
+    font_priorities = [
+        "Microsoft YaHei", 
+        "PingFang SC", 
+        "WenQuanYi Micro Hei", 
+        "Segoe UI", 
+        "Inter", 
+        "Arial", 
+        "Helvetica"
+    ]
     for name in font_priorities:
         try:
             return pygame.font.SysFont(name, size, bold=bold)

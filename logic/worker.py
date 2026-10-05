@@ -9,13 +9,38 @@ import glob
 import urllib.request
 import io
 import re
+import json
+from pathlib import Path
+
+CONFIG_FILE = Path.home() / ".my_downloader_app" / "config.json"
+
+def load_saved_folder():
+    """Load the previously saved folder path, or return an empty string if none exists."""
+    try:
+        if CONFIG_FILE.exists():
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data.get("output_folder", "")
+    except Exception as e:
+        print(f"Error loading config: {e}")
+    return ""
+
+def save_folder_preference(folder_path):
+    """Save the user's selected folder path to the config file."""
+    try:
+        CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump({"output_folder": folder_path}, f, indent=4)
+    except Exception as e:
+        print(f"Error saving config: {e}")
 
 class DownloadWorker:
     def __init__(self):
         self.is_running = False
         self.progress = 0.0
-        self.status_message = "Ready for deployment."
+        self.status_message = "status_ready"
         self.metadata = None
+        self.download_speed = 0.0  # <--- Track download speed
         self._thread = None
         self.cancel_requested = False
 
@@ -24,14 +49,15 @@ class DownloadWorker:
             "is_running": self.is_running,
             "progress": self.progress,
             "status_message": self.status_message,
-            "metadata": self.metadata
+            "metadata": self.metadata,
+            "download_speed": self.download_speed  # <--- Expose download speed in state
         }
 
     def cancel_download(self):
         if not self.is_running:
             return
         self.cancel_requested = True
-        self.status_message = "Cancelling download..."
+        self.status_message = "status_cancelling"
 
     def cleanup_partial_files(self, candidate_path, outtmpl_base):
         try:
@@ -49,7 +75,7 @@ class DownloadWorker:
         if self.is_running:
             return
         self.is_running = True
-        self.status_message = "Fetching stream metadata..."
+        self.status_message = "status_fetching"
         self.metadata = None
 
         def task():
@@ -73,7 +99,7 @@ class DownloadWorker:
                         "thumbnail": info.get('thumbnail', ''),
                         "description": info.get('description', 'No description available.'),
                     }
-                    self.status_message = "Metadata retrieved successfully."
+                    self.status_message = "status_metadata_success"
             except Exception as e:
                 self.status_message = f"Error fetching info: {str(e)[:35]}..."
             finally:
@@ -89,8 +115,9 @@ class DownloadWorker:
             
         self.is_running = True
         self.progress = 0.0
+        self.download_speed = 0.0
         self.cancel_requested = False
-        self.status_message = f"Downloading highest quality {asset_type}..."
+        self.status_message = "status_downloading"
         
         def download_task():
             candidate_path = None
@@ -143,7 +170,7 @@ class DownloadWorker:
                     if self.cancel_requested:
                         raise Exception("Download cancelled by user.")
 
-                    self.status_message = "Downloading thumbnail image..."
+                    self.status_message = "status_thumbnail_downloading"
                     self.progress = 0.3
 
                     req = urllib.request.Request(thumb_url, headers=temp_opts['http_headers'])
@@ -154,7 +181,7 @@ class DownloadWorker:
                         raise Exception("Download cancelled by user.")
 
                     self.progress = 0.7
-                    self.status_message = f"Converting thumbnail to {target_format.upper()}..."
+                    self.status_message = "status_thumbnail_converting"
 
                     image = Image.open(io.BytesIO(img_data))
                     if target_format in ["jpg", "jpeg"] and image.mode in ("RGBA", "P"):
@@ -164,7 +191,8 @@ class DownloadWorker:
                     image.save(candidate_path, format=save_fmt)
 
                     self.progress = 1.0
-                    self.status_message = "Thumbnail downloaded successfully!"
+                    self.download_speed = 0.0
+                    self.status_message = "status_thumbnail_success"
                     return
 
                 # Handle Subtitles Extraction (Strictly English & Chinese)
@@ -234,7 +262,8 @@ class DownloadWorker:
                         raise Exception("Download cancelled by user.")
 
                     self.progress = 1.0
-                    self.status_message = "Subtitles downloaded successfully!"
+                    self.download_speed = 0.0
+                    self.status_message = "status_subtitles_success"
                     return
 
                 # Determine container format cleanly for Video/Audio
@@ -316,19 +345,22 @@ class DownloadWorker:
                     ydl.download([url])
 
                 if self.cancel_requested:
-                    raise Exception("Download cancelled by user.")
+                        raise Exception("Download cancelled by user.")
 
                 self.progress = 1.0
-                self.status_message = "Download completed successfully!"
+                self.download_speed = 0.0
+                self.status_message = "status_download_complete"
             except Exception as e:
                 if "cancelled" in str(e).lower() or self.cancel_requested:
-                    self.status_message = "Download cancelled."
+                    self.status_message = "status_cancelled"
                     self.progress = 0.0
+                    self.download_speed = 0.0
                     self.cleanup_partial_files(candidate_path, outtmpl_base)
                 else:
                     self.status_message = f"Download error: {str(e)[:45]}"
                     print(f"Full Download Error: {e}")
                     self.progress = 0.0
+                    self.download_speed = 0.0
             finally:
                 self.is_running = False
                 self.cancel_requested = False
@@ -344,10 +376,15 @@ class DownloadWorker:
             try:
                 downloaded = d.get('downloaded_bytes', 0)
                 total = d.get('total_bytes') or d.get('total_bytes_estimate', 0)
+                
+                # Extract speed provided directly by yt-dlp hook dictionary
+                self.download_speed = d.get('speed', 0.0) or 0.0
+
                 if total > 0:
                     self.progress = min(0.95, downloaded / total)
             except Exception:
                 pass
         elif isinstance(d, dict) and d.get('status') == 'finished':
             self.progress = 1.0
-            self.status_message = "Finalizing file..."
+            self.download_speed = 0.0
+            self.status_message = "status_finalizing"

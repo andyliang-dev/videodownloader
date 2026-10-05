@@ -5,6 +5,7 @@ import urllib.request
 import io
 import os
 import shutil  # <--- Added for disk usage calculation
+from locales import get_text, TRANSLATIONS
 from ui.config import (
     VIRTUAL_WIDTH, VIRTUAL_HEIGHT, BG_DARK, PANEL_BG, PANEL_BORDER,
     TEXT_PRIMARY, TEXT_SECONDARY, ACCENT, ACCENT_GLOW, ACCENT_HOVER,
@@ -12,6 +13,16 @@ from ui.config import (
     FONT_TITLE, FONT_SUBTITLE, FONT_MAIN, FONT_SMALL, lerp_color
 )
 
+
+
+def format_speed(speed_bytes):
+    if not speed_bytes or speed_bytes <= 0:
+        return ""
+    if speed_bytes >= 1024 ** 2:
+        return f"{speed_bytes / (1024 ** 2):.1f} MB/s"
+    elif speed_bytes >= 1024:
+        return f"{speed_bytes / 1024:.1f} KB/s"
+    return f"{speed_bytes:.0f} B/s"
 
 class DownloadUI:
     def __init__(self):
@@ -24,14 +35,13 @@ class DownloadUI:
         # Start Button
         self.start_btn_rect = pygame.Rect(120, 255, VIRTUAL_WIDTH - 240, 70)
 
-        # Left Column: Tabs & Options
+        # Left Column: Tabs & Options (Reduced to 3 tabs: Video, Audio, Thumbnail)
         left_w = 980
-        tab_w = left_w / 4
+        tab_w = left_w / 3
         self.tab_rects = {
             "Video": pygame.Rect(120, 350, tab_w, 56),
             "Audio": pygame.Rect(120 + tab_w, 350, tab_w, 56),
-            "Thumbnail": pygame.Rect(120 + tab_w * 2, 350, tab_w, 56),
-            "Subtitles": pygame.Rect(120 + tab_w * 3, 350, tab_w, 56)
+            "Thumbnail": pygame.Rect(120 + tab_w * 2, 350, tab_w, 56)
         }
 
         # Adjusted panel heights to comfortably accommodate the location selection row
@@ -150,6 +160,12 @@ class DownloadUI:
 
     def draw(self, canvas, state):
         canvas.fill(BG_DARK)
+        # Place near the top right of the header or canvas
+        self.lang_btn_rect = pygame.Rect(VIRTUAL_WIDTH - 240, 45, 120, 40)
+
+        # Inside draw(self, canvas, state):
+        lang = state.get("language", "en")
+        
 
         url_text = state.get("url_text", "")
         current_tab = state.get("current_tab", "Video")
@@ -167,11 +183,23 @@ class DownloadUI:
         pygame.draw.rect(canvas, PANEL_BG, self.header_rect, border_radius=14)
         pygame.draw.rect(canvas, PANEL_BORDER, self.header_rect, 2, border_radius=14)
         
-        title_surf = FONT_TITLE.render("YOUTUBE MEDIA SUITE", True, TEXT_PRIMARY)
+        title_surf = FONT_TITLE.render(get_text("suite_title", lang), True, TEXT_PRIMARY)
         canvas.blit(title_surf, (self.header_rect.x + 28, self.header_rect.y + 18))
         
-        subtitle_surf = FONT_SUBTITLE.render("High-performance video extraction & conversion engine", True, TEXT_SECONDARY)
+        subtitle_surf = FONT_SUBTITLE.render(get_text("suite_subtitle", lang), True, TEXT_SECONDARY)
         canvas.blit(subtitle_surf, (self.header_rect.x + 28, self.header_rect.y + 64))
+
+        # --- Language Toggle Button (Placed inside the top right of the header) ---
+        self.lang_btn_rect = pygame.Rect(self.header_rect.right - 140, self.header_rect.y + 35, 110, 40)
+        toggle_label = "English" if lang == "zh" else "中文"
+        
+        pygame.draw.rect(canvas, SECONDARY_BTN, self.lang_btn_rect, border_radius=8)
+        pygame.draw.rect(canvas, PANEL_BORDER, self.lang_btn_rect, 2, border_radius=8)
+        t_surf = FONT_SMALL.render(toggle_label, True, TEXT_PRIMARY)
+        canvas.blit(t_surf, t_surf.get_rect(center=self.lang_btn_rect.center))
+
+
+
 
         # --- 2. URL Input Box ---
         border_color = ACCENT if is_focused else PANEL_BORDER
@@ -185,7 +213,7 @@ class DownloadUI:
         canvas.set_clip(text_area_rect)
 
         if not url_text and not is_focused:
-            placeholder_surf = FONT_MAIN.render("Paste target video or playlist URL here...", True, (85, 95, 115))
+            placeholder_surf = FONT_MAIN.render(get_text("url_placeholder", lang), True, (85, 95, 115))
             canvas.blit(placeholder_surf, (text_area_rect.x, text_area_rect.centery - placeholder_surf.get_height() // 2))
         else:
             sel_start, sel_end = selection_range
@@ -223,7 +251,7 @@ class DownloadUI:
         paste_bg = lerp_color(SECONDARY_BTN, SECONDARY_HOVER, self.paste_hover_prog)
         pygame.draw.rect(canvas, paste_bg, self.paste_btn_rect, border_radius=12)
         pygame.draw.rect(canvas, PANEL_BORDER, self.paste_btn_rect, 2, border_radius=12)
-        paste_surf = FONT_MAIN.render("Paste", True, TEXT_PRIMARY)
+        paste_surf = FONT_MAIN.render(get_text("paste", lang), True, TEXT_PRIMARY)
         canvas.blit(paste_surf, paste_surf.get_rect(center=self.paste_btn_rect.center))
 
         # --- 3. Start Button ---
@@ -232,7 +260,7 @@ class DownloadUI:
         btn_color = lerp_color(glow_color, ACCENT_HOVER, self.start_hover_prog)
         pygame.draw.rect(canvas, btn_color, self.start_btn_rect, border_radius=12)
         
-        start_label = "FETCHING METADATA..." if is_fetching else "Start Extraction"
+        start_label = get_text("fetching", lang) if is_fetching else get_text("start_extraction", lang)
         start_surf = FONT_MAIN.render(start_label, True, TEXT_PRIMARY)
         canvas.blit(start_surf, start_surf.get_rect(center=self.start_btn_rect.center))
 
@@ -242,15 +270,15 @@ class DownloadUI:
             pygame.draw.rect(canvas, PANEL_BORDER, self.preview_panel_rect, 2, border_radius=14)
 
             px, py = self.preview_panel_rect.x + 28, self.preview_panel_rect.y + 24
-            canvas.blit(FONT_MAIN.render("VIDEO PREVIEW METADATA", True, ACCENT), (px, py))
+            canvas.blit(FONT_MAIN.render(get_text("preview_metadata", lang), True, ACCENT), (px, py))
 
             if is_fetching:
                 py += 70
-                load_surf = FONT_TITLE.render("Analyzing target URL...", True, TEXT_SECONDARY)
+                load_surf = FONT_TITLE.render(get_text("analyzing_url", lang), True, TEXT_SECONDARY)
                 canvas.blit(load_surf, load_surf.get_rect(center=(self.preview_panel_rect.centerx, py)))
 
                 py += 42
-                sub_load = FONT_SMALL.render("Extracting video headers, streams, and format configurations...", True, TEXT_SECONDARY)
+                sub_load = FONT_SMALL.render(get_text("analyzing_sub", lang), True, TEXT_SECONDARY)
                 canvas.blit(sub_load, sub_load.get_rect(center=(self.preview_panel_rect.centerx, py)))
 
                 py += 75
@@ -291,7 +319,7 @@ class DownloadUI:
                     py += 24
 
                 py += 6
-                duration_str = f"Duration: {metadata.get('duration', 'N/A')}"
+                duration_str = get_text("duration_lbl", lang, duration=metadata.get('duration', 'N/A'))
                 canvas.blit(FONT_SMALL.render(duration_str, True, TEXT_SECONDARY), (px, py))
 
                 # Thumbnail Box
@@ -326,7 +354,7 @@ class DownloadUI:
                 # Description Area (Scrollable Web-like Box)
                 desc_x = thumb_rect.right + 18
                 desc_w = self.preview_panel_rect.right - desc_x - 28
-                canvas.blit(FONT_SMALL.render("Description:", True, TEXT_SECONDARY), (desc_x, py))
+                canvas.blit(FONT_SMALL.render(get_text("description", lang), True, TEXT_SECONDARY), (desc_x, py))
 
                 desc_area_rect = pygame.Rect(desc_x, py + 22, desc_w, thumb_rect.height - 22)
                 self.last_desc_area_rect = desc_area_rect
@@ -390,16 +418,17 @@ class DownloadUI:
         if metadata and not is_fetching:
             self.clickable_options = []
 
-            # Tabs
+            # Tabs (Now properly localized)
             for tab_name, rect in self.tab_rects.items():
                 is_active = (tab_name == current_tab)
                 tab_bg = ACCENT if is_active else SECONDARY_BTN
                 pygame.draw.rect(canvas, tab_bg, rect, border_top_left_radius=10, border_top_right_radius=10)
                 pygame.draw.rect(canvas, PANEL_BORDER, rect, 2, border_top_left_radius=10, border_top_right_radius=10)
                 
-                t_surf = FONT_MAIN.render(tab_name, True, TEXT_PRIMARY if is_active else TEXT_SECONDARY)
+                translated_tab_name = get_text(f"{tab_name.lower()}_tab", lang)
+                t_surf = FONT_MAIN.render(translated_tab_name, True, TEXT_PRIMARY if is_active else TEXT_SECONDARY)
                 if t_surf.get_width() > rect.width - 12:
-                    t_surf = FONT_SMALL.render(tab_name, True, TEXT_PRIMARY if is_active else TEXT_SECONDARY)
+                    t_surf = FONT_SMALL.render(translated_tab_name, True, TEXT_PRIMARY if is_active else TEXT_SECONDARY)
                 canvas.blit(t_surf, t_surf.get_rect(center=rect.center))
 
             pygame.draw.rect(canvas, PANEL_BG, self.content_panel_rect, border_bottom_left_radius=12, border_bottom_right_radius=12, border_top_right_radius=12)
@@ -446,7 +475,7 @@ class DownloadUI:
                     state["selected_fps"] = sel_f
 
                 # Section 1: Resolution (Displays the highest source resolution and locks to it)
-                canvas.blit(FONT_SMALL.render("Resolution:", True, TEXT_SECONDARY), (cx, cy))
+                canvas.blit(FONT_SMALL.render(get_text("resolution", lang), True, TEXT_SECONDARY), (cx, cy))
                 rx = cx + 95
                 ry = cy - 4
                 
@@ -454,7 +483,7 @@ class DownloadUI:
                 highest_quality = cleaned_qualities[0] if cleaned_qualities else "Best"
                 
                 # Format it to show the actual resolution with the source label
-                display_label = f"{highest_quality} (Source)"
+                display_label = get_text("source", lang)
                 card_w = max(130, FONT_SMALL.size(display_label)[0] + 32)
 
                 opt_rect = pygame.Rect(rx, ry, card_w, 36)
@@ -479,7 +508,7 @@ class DownloadUI:
 
                 # Section 2: Container Format
                 cy += 48
-                canvas.blit(FONT_SMALL.render("Format:", True, TEXT_SECONDARY), (cx, cy))
+                canvas.blit(FONT_SMALL.render(get_text("format", lang), True, TEXT_SECONDARY), (cx, cy))
                 rx = cx + 95
                 ry = cy - 4
                 for c in containers[:3]:
@@ -504,12 +533,12 @@ class DownloadUI:
 
                 # Section 3: Frame Rate
                 cy += 48
-                canvas.blit(FONT_SMALL.render("Framerate:", True, TEXT_SECONDARY), (cx, cy))
+                canvas.blit(FONT_SMALL.render(get_text("framerate", lang), True, TEXT_SECONDARY), (cx, cy))
                 rx = cx + 95
                 ry = cy - 4
                 for i, f in enumerate(fps_options[:3]):
                     is_sel = (f == sel_f)
-                    display_label = f"{f} (Source)" if i == 0 else str(f)
+                    display_label = get_text("source", lang) if i == 0 else str(f)
                     card_w = max(95, FONT_SMALL.size(display_label)[0] + 28)
 
                     opt_rect = pygame.Rect(rx, ry, card_w, 36)
@@ -530,10 +559,10 @@ class DownloadUI:
 
             elif current_tab == "Thumbnail":
                 # Stripped away all non-source options; only keeping the true Max Source resolution option
-                capped_thumb_opts = ["Max Source"]
+                capped_thumb_opts = ["Source"]
                 thumb_formats = ["jpg", "png", "webp"]
 
-                sel_thumb_res = "Max Source"
+                sel_thumb_res = "Source"
                 state["selected_thumb_res"] = sel_thumb_res
 
                 sel_thumb_fmt = state.get("selected_thumb_fmt", "jpg")
@@ -541,12 +570,12 @@ class DownloadUI:
                     sel_thumb_fmt = "jpg"
                     state["selected_thumb_fmt"] = sel_thumb_fmt
 
-                # Section 1: Resolution (Locked to Source Only)
-                canvas.blit(FONT_SMALL.render("Resolution:", True, TEXT_SECONDARY), (cx, cy))
+                # Section 1: Resolution (Localized)
+                canvas.blit(FONT_SMALL.render(get_text("resolution", lang), True, TEXT_SECONDARY), (cx, cy))
                 rx = cx + 95
                 ry = cy - 4
                 
-                display_label = "Max Source"
+                display_label = get_text("source", lang)
                 card_w = max(110, FONT_SMALL.size(display_label)[0] + 28)
 
                 opt_rect = pygame.Rect(rx, ry, card_w, 36)
@@ -564,9 +593,9 @@ class DownloadUI:
                 txt = FONT_SMALL.render(display_label, True, TEXT_PRIMARY)
                 canvas.blit(txt, txt.get_rect(center=opt_rect.center))
 
-                # Section 2: Format (jpg, png, webp)
+                # Section 2: Format (Localized)
                 cy += 48
-                canvas.blit(FONT_SMALL.render("Format:", True, TEXT_SECONDARY), (cx, cy))
+                canvas.blit(FONT_SMALL.render(get_text("format", lang), True, TEXT_SECONDARY), (cx, cy))
                 rx = cx + 95
                 ry = cy - 4
                 for fmt in thumb_formats:
@@ -590,8 +619,10 @@ class DownloadUI:
                     rx += card_w + 12
 
             else:
-                # Fallback for Audio / Subtitles tabs
-                canvas.blit(FONT_MAIN.render(f"Select {current_tab} Option:", True, TEXT_SECONDARY), (cx, cy))
+                # Fallback for Audio / Subtitles tabs (Fully localized)
+                prompt_key = f"select_{current_tab.lower()}_option"
+                prompt_text = get_text(prompt_key, lang)
+                canvas.blit(FONT_MAIN.render(prompt_text, True, TEXT_SECONDARY), (cx, cy))
                 options = []
                 if metadata:
                     if current_tab == "Audio":
@@ -639,7 +670,7 @@ class DownloadUI:
             pygame.draw.rect(canvas, PANEL_BG, self.location_rect, border_radius=10)
             pygame.draw.rect(canvas, PANEL_BORDER, self.location_rect, 2, border_radius=10)
 
-            loc_lbl = FONT_SMALL.render("Save To:", True, TEXT_SECONDARY)
+            loc_lbl = FONT_SMALL.render(get_text("save_to", lang), True, TEXT_SECONDARY)
             canvas.blit(loc_lbl, (self.location_rect.x + 16, self.location_rect.centery - loc_lbl.get_height() // 2))
 
             # Calculate Free Disk Space on the target drive
@@ -648,15 +679,15 @@ class DownloadUI:
                 usage = shutil.disk_usage(check_path)
                 free_bytes = usage.free
                 if free_bytes >= 1024 ** 4:
-                    space_str = f"{free_bytes / (1024 ** 4):.1f} TB free"
+                    space_str = get_text("disk_tb", lang, val=free_bytes / (1024 ** 4))
                 elif free_bytes >= 1024 ** 3:
-                    space_str = f"{free_bytes / (1024 ** 3):.1f} GB free"
+                    space_str = get_text("disk_gb", lang, val=free_bytes / (1024 ** 3))
                 else:
-                    space_str = f"{free_bytes / (1024 ** 2):.1f} MB free"
+                    space_str = get_text("disk_mb", lang, val=free_bytes / (1024 ** 2))
             except Exception:
-                space_str = "Disk space N/A"
+                space_str = get_text("disk_na", lang)
 
-            space_surf = FONT_SMALL.render(space_str, True, SUCCESS_COLOR if "free" in space_str else TEXT_SECONDARY)
+            space_surf = FONT_SMALL.render(space_str, True, SUCCESS_COLOR if "N/A" not in space_str and "不可用" not in space_str else TEXT_SECONDARY)
             browse_left = self.folder_btn_rect.x
             space_x = browse_left - space_surf.get_width() - 16
             
@@ -679,22 +710,25 @@ class DownloadUI:
             pygame.draw.rect(canvas, f_bg, self.folder_btn_rect, border_radius=8)
             pygame.draw.rect(canvas, PANEL_BORDER, self.folder_btn_rect, 2, border_radius=8)
             
-            f_txt = FONT_SMALL.render("Browse...", True, TEXT_PRIMARY)
+            f_txt = FONT_SMALL.render(get_text("browse", lang), True, TEXT_PRIMARY)
             canvas.blit(f_txt, f_txt.get_rect(center=self.folder_btn_rect.center))
 
             # --- Download / Cancel Button ---
             is_downloading = state.get("is_downloading", False) or state.get("is_running", False)
             d_glow = (math.sin(pygame.time.get_ticks() * 0.004) + 1) / 2
+
+            # Get the lowercase or uppercase tab name depending on your preference
+            tab_translated = get_text(f"{current_tab.lower()}_tab", lang)
             
             if is_downloading:
                 cancel_color = (180, 50, 50)
                 cancel_hover = (210, 70, 70)
                 final_btn_color = lerp_color(cancel_color, cancel_hover, self.download_hover_prog)
-                d_label = f"CANCEL {current_tab.upper()} DOWNLOAD"
+                d_label = get_text("cancel_download", lang, tab=tab_translated)
             else:
                 d_color = lerp_color(ACCENT, ACCENT_GLOW, d_glow * 0.3)
                 final_btn_color = lerp_color(d_color, ACCENT_HOVER, self.download_hover_prog)
-                d_label = f"DOWNLOAD {current_tab.upper()} NOW"
+                d_label = get_text("download_now", lang, tab=tab_translated)
 
             pygame.draw.rect(canvas, final_btn_color, self.download_btn_rect, border_radius=12)
             d_surf = FONT_MAIN.render(d_label, True, TEXT_PRIMARY)
@@ -705,7 +739,36 @@ class DownloadUI:
             pygame.draw.rect(canvas, PANEL_BG, self.status_rect, border_radius=12)
             pygame.draw.rect(canvas, PANEL_BORDER, self.status_rect, 2, border_radius=12)
             
-            status_text_str = f"Status: {status_message}" if not (is_downloading or is_fetching) else f"Status: {status_message} ({int(visual_progress * 100)}%)"
+            # --- Format status message and download speed ---
+            speed_val = state.get("download_speed", 0.0)
+            speed_str = ""
+            if is_downloading and speed_val > 0:
+                if speed_val >= 1024 ** 2:
+                    speed_str = f" • {speed_val / (1024 ** 2):.1f} MB/s"
+                elif speed_val >= 1024:
+                    speed_str = f" • {speed_val / 1024:.1f} KB/s"
+                else:
+                    speed_str = f" • {speed_val:.0f} B/s"
+
+            prefix = get_text("status_prefix", lang)
+            
+            # Safely check if the key exists, and call get_text safely without keyword args
+            translations_dict = TRANSLATIONS.get(lang, {})
+            if status_message in translations_dict:
+                text_template = translations_dict[status_message]
+                # If the translation template uses placeholders like {asset_type}, handle or fall back safely
+                try:
+                    translated_status = text_template.format(asset_type="")
+                except KeyError:
+                    translated_status = text_template
+            else:
+                translated_status = status_message
+
+            if is_downloading or is_fetching:
+                status_text_str = f"{prefix}{translated_status} ({int(visual_progress * 100)}%{speed_str})"
+            else:
+                status_text_str = f"{prefix}{translated_status}"
+
             canvas.blit(FONT_MAIN.render(status_text_str, True, TEXT_SECONDARY), (self.status_rect.x + 28, self.status_rect.y + 20))
 
             bar_rect = pygame.Rect(self.status_rect.x + 28, self.status_rect.y + 64, self.status_rect.width - 56, 22)
@@ -714,4 +777,6 @@ class DownloadUI:
             if visual_progress > 0.001:
                 filled_w = int(bar_rect.width * visual_progress)
                 fill_rect = pygame.Rect(bar_rect.x, bar_rect.y, max(22, filled_w), bar_rect.height)
-                pygame.draw.rect(canvas, SUCCESS_COLOR if visual_progress >= 0.99 else ACCENT, fill_rect, border_radius=11)
+                # Only turn green when visual progress is fully at 1.0 (or check an explicit completion state if available)
+                is_fully_complete = visual_progress >= 1.0 and not state.get("is_finalising", False)
+                pygame.draw.rect(canvas, SUCCESS_COLOR if is_fully_complete else ACCENT, fill_rect, border_radius=11)
